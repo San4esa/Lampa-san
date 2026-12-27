@@ -1,0 +1,113 @@
+name: Build Lampa IPA
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Write sources
+        run: |
+          mkdir -p Sources
+          cat > Sources/App.swift <<'SWIFT'
+          import SwiftUI
+          import WebKit
+
+          @main
+          struct LampaApp: App {
+              var body: some Scene {
+                  WindowGroup {
+                      ZStack {
+                          Color.black.ignoresSafeArea()
+                          Web()
+                      }
+                      .preferredColorScheme(.dark)
+                  }
+              }
+          }
+
+          struct Web: UIViewRepresentable {
+              static let home = URL(string: "http://lampa.mx")!
+
+              func makeCoordinator() -> Coordinator { Coordinator() }
+
+              func makeUIView(context: Context) -> WKWebView {
+                  let config = WKWebViewConfiguration()
+                  config.upgradeKnownHostsToHTTPS = false
+                  config.allowsInlineMediaPlayback = true
+                  config.mediaTypesRequiringUserActionForPlayback = []
+                  config.preferences.isElementFullscreenEnabled = true
+
+                  let view = WKWebView(frame: .zero, configuration: config)
+                  view.navigationDelegate = context.coordinator
+                  view.uiDelegate = context.coordinator
+                  view.isOpaque = false
+                  view.backgroundColor = .black
+                  view.load(URLRequest(url: Web.home))
+                  return view
+              }
+
+              func updateUIView(_ view: WKWebView, context: Context) {}
+
+              final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+                  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+                      if (error as NSError).code == NSURLErrorCancelled { return }
+                      let page = """
+                      <meta name="viewport" content="width=device-width">
+                      <body style="background:#000;color:#fff;font:18px -apple-system;text-align:center;padding-top:40vh">
+                      <p>Lampa не загрузилась</p>
+                      <a style="color:#4da3ff" href="http://lampa.mx">Повторить</a>
+                      """
+                      webView.loadHTMLString(page, baseURL: nil)
+                  }
+
+                  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+                      webView.load(URLRequest(url: Web.home))
+                  }
+
+                  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+                      if action.targetFrame == nil { webView.load(action.request) }
+                      return nil
+                  }
+              }
+          }
+          SWIFT
+          cat > project.yml <<'YML'
+          name: Lampa
+          targets:
+            Lampa:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Sources]
+              settings:
+                PRODUCT_BUNDLE_IDENTIFIER: com.lampa.local
+                SWIFT_VERSION: "5.0"
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: Lampa
+                  UILaunchScreen: {}
+                  UISupportedInterfaceOrientations:
+                    - UIInterfaceOrientationPortrait
+                    - UIInterfaceOrientationLandscapeLeft
+                    - UIInterfaceOrientationLandscapeRight
+                  NSAppTransportSecurity:
+                    NSAllowsArbitraryLoads: true
+          YML
+
+      - name: Build unsigned IPA
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project Lampa.xcodeproj -target Lampa -sdk iphoneos -configuration Release \
+            SYMROOT="$PWD/out" CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R out/Release-iphoneos/Lampa.app Payload/
+          zip -qry Lampa.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lampa-ipa
+          path: Lampa.ipa
