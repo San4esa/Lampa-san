@@ -35,6 +35,7 @@ jobs:
               func makeUIView(context: Context) -> WKWebView {
                   let config = WKWebViewConfiguration()
                   config.upgradeKnownHostsToHTTPS = false
+                  config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
                   config.allowsInlineMediaPlayback = true
                   config.mediaTypesRequiringUserActionForPlayback = []
                   config.preferences.isElementFullscreenEnabled = true
@@ -64,6 +65,16 @@ jobs:
 
                   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
                       webView.load(URLRequest(url: Web.home))
+                  }
+
+                  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+                      if let url = action.request.url, let scheme = url.scheme?.lowercased(),
+                         !["http", "https", "about", "blob", "data"].contains(scheme) {
+                          UIApplication.shared.open(url)
+                          decisionHandler(.cancel)
+                          return
+                      }
+                      decisionHandler(.allow)
                   }
 
                   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
